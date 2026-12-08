@@ -6,6 +6,7 @@ import torch
 
 from outfits import Garment, rank_outfits, rate
 from recommender import ResNetEncoder, load_image
+from weather import Weather
 
 
 class WardrobeTests(unittest.TestCase):
@@ -33,6 +34,21 @@ class WardrobeTests(unittest.TestCase):
         second = Garment("a-shirt", "Other chambray", "Blue", "Smart casual")
         result = rank_outfits([self.chambray, second], [self.chinos])
         self.assertEqual([pair.shirt.key for pair in result], ["a-shirt", "chambray"])
+
+    def test_weather_changes_the_top_outfit(self):
+        light = Garment("light", "Light chinos", "Beige", "Smart casual", "Lightweight")
+        heavy = Garment("heavy", "Heavy chinos", "Beige", "Smart casual", "Heavyweight")
+        hot = rank_outfits([self.chambray], [light, heavy], Weather(30, False, ""))[0]
+        cold = rank_outfits([self.chambray], [light, heavy], Weather(8, False, ""))[0]
+        self.assertEqual((hot.pants, hot.weather_points, hot.rating), (light, 32, 9.2))
+        self.assertEqual((cold.pants, cold.weather_points, cold.rating), (heavy, 32, 9.2))
+
+    def test_wet_conditions_reward_quick_dry_fabric(self):
+        weather = Weather(20, True, "")
+        quick = Garment("quick", "Quick-dry chinos", "Beige", "Smart casual", "Midweight", True)
+        slow = rate(self.chambray, self.chinos, weather)
+        self.assertEqual(slow.weather_points, 30)
+        self.assertEqual(rate(self.chambray, quick, weather).weather_points, 35)
 
     def test_uploaded_image_and_resnet_embedding(self):
         photo = BytesIO()

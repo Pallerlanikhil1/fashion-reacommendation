@@ -5,6 +5,7 @@ from itertools import product
 COLORS = ("Black", "White", "Gray", "Navy", "Beige", "Blue", "Red",
           "Burgundy", "Green", "Brown", "Orange", "Yellow", "Purple", "Pink")
 FORMALITIES = ("Casual", "Smart casual", "Dressy")
+WEIGHTS = ("Lightweight", "Midweight", "Heavyweight")
 NEUTRALS = {"Black", "White", "Gray", "Navy", "Beige", "Brown"}
 HUES = {
     "Red": 0, "Burgundy": 0, "Pink": 0, "Orange": 30, "Yellow": 60,
@@ -18,6 +19,8 @@ class Garment:
     name: str
     color: str
     formality: str
+    weight: str = "Midweight"
+    quick_dry: bool = False
 
 
 @dataclass(frozen=True)
@@ -28,10 +31,15 @@ class Outfit:
     style_points: int
     color_reason: str
     style_reason: str
+    weather_points: int | None = None
+    weather_reason: str = ""
 
     @property
     def rating(self):
-        return (self.color_points + self.style_points) / 10
+        style = self.color_points + self.style_points
+        if self.weather_points is None:
+            return style / 10
+        return round((style * 0.6 + self.weather_points) / 10, 1)
 
 
 def color_match(shirt, pants):
@@ -50,7 +58,27 @@ def color_match(shirt, pants):
     return 44, "Two distinct colors create a bolder pairing."
 
 
-def rate(shirt, pants):
+def weather_match(shirt, pants, weather):
+    if weather.feels_like_c >= 26:
+        target, description = "Lightweight", "warm conditions"
+    elif weather.feels_like_c <= 12:
+        target, description = "Heavyweight", "cold conditions"
+    else:
+        target, description = "Midweight", "mild conditions"
+    preferred = WEIGHTS.index(target)
+    garment_weights = [WEIGHTS.index(garment.weight) for garment in (shirt, pants)]
+    if not weather.wet:
+        points = sum((20, 12, 4)[abs(weight - preferred)] for weight in garment_weights)
+        return points, f"{target} pieces are preferred in {description}."
+    points = sum((15, 9, 3)[abs(weight - preferred)] for weight in garment_weights)
+    quick_dry_count = sum(garment.quick_dry for garment in (shirt, pants))
+    return points + quick_dry_count * 5, (
+        f"{target} pieces are preferred in {description}. "
+        f"{quick_dry_count} of 2 pieces are tagged quick-dry for wet conditions."
+    )
+
+
+def rate(shirt, pants, weather=None):
     color_points, color_reason = color_match(shirt.color, pants.color)
     gap = abs(FORMALITIES.index(shirt.formality) - FORMALITIES.index(pants.formality))
     style_points, style_reason = (
@@ -58,9 +86,13 @@ def rate(shirt, pants):
         (20, "The pieces are one step apart in formality."),
         (8, "Casual and dressy pieces give the outfit a mixed level of formality."),
     )[gap]
-    return Outfit(shirt, pants, color_points, style_points, color_reason, style_reason)
+    weather_points, weather_reason = (
+        weather_match(shirt, pants, weather) if weather is not None else (None, "")
+    )
+    return Outfit(shirt, pants, color_points, style_points, color_reason, style_reason,
+                  weather_points, weather_reason)
 
 
-def rank_outfits(shirts, pants):
-    pairs = (rate(shirt, pant) for shirt, pant in product(shirts, pants))
+def rank_outfits(shirts, pants, weather=None):
+    pairs = (rate(shirt, pant, weather) for shirt, pant in product(shirts, pants))
     return sorted(pairs, key=lambda pair: (-pair.rating, pair.shirt.key, pair.pants.key))

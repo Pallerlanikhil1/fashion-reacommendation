@@ -33,6 +33,12 @@ Open the local URL printed by Streamlit. **Sample closet** starts with three shi
 
 The app accepts JPG, PNG, and WebP up to 10 MB and 25 megapixels per photo. Uploads and their tags are kept in the current Streamlit session. Use one garment per photo.
 
+## Dress for current weather
+
+Enable **Use current weather**, search for a city, and choose the correct result. The app reads current feels-like temperature and precipitation from [Open-Meteo](https://open-meteo.com/en/docs). Garment tags for **fabric weight** and **quick-dry fabric** let the app re-rank the closet. Weather accounts for 40% of the rating when available, with color and formality making up the remaining 60%.
+
+The scoring rules favor lightweight garments at 26 °C or above, heavyweight garments at 12 °C or below, and midweight garments in between. Wet weather also favors quick-dry fabrics. These thresholds are project defaults. If the provider is unavailable, the app continues with style scores. The weather service receives the city lookup and its coordinates.
+
 ## Scoring and ResNet-50
 
 | Component | Points | What it measures |

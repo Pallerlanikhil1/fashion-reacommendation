@@ -4,18 +4,19 @@ from pathlib import Path
 
 import streamlit as st
 
-from outfits import COLORS, FORMALITIES, Garment, rank_outfits
+from outfits import COLORS, FORMALITIES, WEIGHTS, Garment, rank_outfits
 from recommender import ResNetEncoder, load_image
+from weather import current_weather, find_cities
 
 
 DEMO_PATH = Path(__file__).resolve().parent / "assets" / "wardrobe.jpg"
 DEMO_DATA = (
-    ("White Oxford shirt", "White", "Dressy"),
-    ("Blue chambray shirt", "Blue", "Smart casual"),
-    ("Burgundy crew-neck tee", "Burgundy", "Casual"),
-    ("Navy tailored trousers", "Navy", "Dressy"),
-    ("Khaki chinos", "Beige", "Smart casual"),
-    ("Blue denim jeans", "Blue", "Casual"),
+    ("White Oxford shirt", "White", "Dressy", "Midweight", False),
+    ("Blue chambray shirt", "Blue", "Smart casual", "Lightweight", True),
+    ("Burgundy crew-neck tee", "Burgundy", "Casual", "Heavyweight", False),
+    ("Navy tailored trousers", "Navy", "Dressy", "Heavyweight", False),
+    ("Khaki chinos", "Beige", "Smart casual", "Lightweight", True),
+    ("Blue denim jeans", "Blue", "Casual", "Heavyweight", False),
 )
 
 
@@ -24,16 +25,56 @@ def encoder():
     return ResNetEncoder()
 
 
+@st.cache_data(ttl=600, max_entries=64, show_spinner=False)
+def weather_for_city(city):
+    return current_weather(city)
+
+
+def weather_picker():
+    st.subheader("Weather")
+    if not st.checkbox("Use current weather"):
+        return None
+    with st.form("weather_search"):
+        name = st.text_input("City", placeholder="e.g. Hyderabad", max_chars=100)
+        search = st.form_submit_button("Find city")
+    if search:
+        st.session_state.weather_cities = []
+        if len(name.strip()) < 2:
+            st.warning("Enter a city name with at least two characters.")
+        else:
+            try:
+                with st.spinner("Finding cities"):
+                    st.session_state.weather_cities = find_cities(name.strip())
+                if not st.session_state.weather_cities:
+                    st.warning("No cities found. Try a nearby city or add the region.")
+            except (OSError, ValueError, TypeError, KeyError):
+                st.warning("City lookup is unavailable. Outfit rankings still use style.")
+    cities = st.session_state.get("weather_cities", [])
+    if not cities:
+        return None
+    city = st.selectbox("Matching city", cities, format_func=lambda match: match.label)
+    try:
+        with st.spinner("Getting current weather"):
+            weather = weather_for_city(city)
+    except (OSError, ValueError, TypeError, KeyError):
+        st.warning("Current weather is unavailable. Outfit rankings still use style.")
+        return None
+    moisture = "Wet" if weather.wet else "Dry"
+    st.write(f"**Feels like {weather.feels_like_c:g} °C · {moisture}**")
+    st.caption(f"Local conditions time {weather.local_time} · [Open-Meteo](https://open-meteo.com/)")
+    return weather
+
+
 def demo_wardrobe():
     sheet = load_image(DEMO_PATH)
     width, height = sheet.size
     images, items = {}, []
-    for index, (name, color, formality) in enumerate(DEMO_DATA):
+    for index, attributes in enumerate(DEMO_DATA):
         row, column = divmod(index, 3)
         key = f"demo-{index}"
         images[key] = sheet.crop((column * width // 3, row * height // 2,
                                   (column + 1) * width // 3, (row + 1) * height // 2))
-        items.append(Garment(key, name, color, formality))
+        items.append(Garment(key, *attributes))
     return items[:3], items[3:], images
 
 
@@ -74,11 +115,14 @@ def read_group(label, group, uploads, images):
                 color = st.selectbox(f"Color for {name}", COLORS, index=None, key=f"{key}-color")
                 formality = st.selectbox(f"Formality for {name}", FORMALITIES,
                                          index=None, key=f"{key}-formality")
+                weight = st.selectbox(f"Fabric weight for {name}", WEIGHTS,
+                                      index=1, key=f"{key}-weight")
+                quick_dry = st.checkbox(f"Quick-dry fabric for {name}", key=f"{key}-quick-dry")
             if color is None or formality is None:
                 pending += 1
                 continue
             images[key] = image
-            items.append(Garment(key, name, color, formality))
+            items.append(Garment(key, name, color, formality, weight, quick_dry))
     return items, pending
 
 
@@ -122,7 +166,7 @@ def run():
         st.header("Wardrobe")
         source = st.radio("Closet", ("Sample closet", "My closet"))
         limit = st.slider("Outfits to show", 1, 20, 5)
-        st.caption("Outfit ratings use color pairing and formality.")
+        weather = weather_picker()
 
     if source == "Sample closet":
         shirts, pants, images = demo_wardrobe()
@@ -147,7 +191,7 @@ def run():
         return
 
     st.subheader("Best outfits")
-    pairs = rank_outfits(shirts, pants)
+    pairs = rank_outfits(shirts, pants, weather)
     st.caption(f"{len(shirts)} shirts × {len(pants)} pants · {len(pairs)} combinations rated")
     for rank, pair in enumerate(pairs[:limit], 1):
         with st.container(border=True):
@@ -163,7 +207,12 @@ def run():
                 st.markdown(f"**{title} · {pair.rating:.1f}/10**")
                 st.write(pair.color_reason)
                 st.write(pair.style_reason)
-                st.caption(f"Color {pair.color_points}/70 · Formality {pair.style_points}/30")
+                if pair.weather_points is None:
+                    st.caption(f"Color {pair.color_points}/70 · Formality {pair.style_points}/30")
+                else:
+                    st.write(pair.weather_reason)
+                    style_points = (pair.color_points + pair.style_points) * 0.6
+                    st.caption(f"Style {style_points:g}/60 · Weather {pair.weather_points}/40")
 
     with st.expander("Check for similar garment photos"):
         st.caption("ResNet-50 can flag near-duplicates for review. Outfit ratings use the tags above.")

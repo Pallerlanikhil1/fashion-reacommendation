@@ -27,9 +27,10 @@ Open the local URL printed by Streamlit. **Sample closet** starts with three shi
 
 ## Use your own closet
 
-1. Choose **My closet** and upload multiple shirt and pants photos into their respective sections.
+1. Choose **My closet**, open the **Wardrobe** tab, and upload shirt and pants photos into their respective sections.
 2. Select the main color and formality of each garment. Each fully tagged garment participates in every applicable combination.
-3. Check **Best outfits** for the ranked pairs and scoring breakdown. Use **Outfits to show** to display more results.
+3. Open **Outfit planner** for the highest-rated pair and its scoring breakdown. Use **Occasion** to show outfits where both pieces match the selected formality, or **Build around** to keep one garment in every result. **Outfits to show** controls how many pairs appear.
+4. Choose **Save outfit** to keep a pairing in **Saved outfits** for the current session. Saved ratings reflect the current weather setting and garment tags.
 
 The app accepts JPG, PNG, and WebP up to 10 MB and 25 megapixels per photo. Uploads and their tags are kept in the current Streamlit session. Use one garment per photo.
 

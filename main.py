@@ -2,6 +2,7 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 
+from PIL import ImageOps
 import streamlit as st
 
 from outfits import COLORS, FORMALITIES, WEIGHTS, Garment, rank_outfits
@@ -10,6 +11,7 @@ from weather import current_weather, find_cities
 
 
 DEMO_PATH = Path(__file__).resolve().parent / "assets" / "wardrobe.jpg"
+STYLES = Path(__file__).with_name("interface.css")
 DEMO_DATA = (
     ("White Oxford shirt", "White", "Dressy", "Midweight", False),
     ("Blue chambray shirt", "Blue", "Smart casual", "Lightweight", True),
@@ -79,8 +81,7 @@ def demo_wardrobe():
 
 
 def garment_preview(image):
-    preview = image.copy()
-    preview.thumbnail((500, 500))
+    preview = ImageOps.pad(image, (420, 420), color="#f4efe5")
     st.image(preview, width="stretch")
 
 
@@ -158,18 +159,17 @@ def duplicate_check(shirts, pants, images):
         st.write(f"{first} and {second} · {min(score, 1):.3f} photo similarity")
 
 
-def run():
-    st.set_page_config(page_title="Wardrobe Match", page_icon="👕", layout="wide")
-    st.title("Wardrobe Match")
-    st.write("Find the best shirt-and-pants combinations in your closet.")
-    with st.sidebar:
-        st.header("Wardrobe")
-        source = st.radio("Closet", ("Sample closet", "My closet"))
-        limit = st.slider("Outfits to show", 1, 20, 5)
-        weather = weather_picker()
-
+def closet(source):
     if source == "Sample closet":
         shirts, pants, images = demo_wardrobe()
+        st.subheader("Sample wardrobe")
+        for label, group in (("Shirts", shirts), ("Pants", pants)):
+            st.markdown(f"**{label}**")
+            for slot, item in zip(st.columns(3), group):
+                with slot:
+                    garment_preview(images[item.key])
+                    st.write(item.name)
+                    st.caption(f"{item.color} · {item.formality} · {item.weight}")
     else:
         images = {}
         st.subheader("Add your clothes")
@@ -185,39 +185,123 @@ def run():
             pants, pending_pants = read_group("Pants", "pants", uploads, images)
         if pending_shirts + pending_pants:
             st.info(f"{pending_shirts + pending_pants} item(s) need tags before they can be rated.")
-
-    if not shirts or not pants:
-        st.info("Add and tag at least one shirt and one pair of pants to see outfit ratings.")
-        return
-
-    st.subheader("Best outfits")
-    pairs = rank_outfits(shirts, pants, weather)
-    st.caption(f"{len(shirts)} shirts × {len(pants)} pants · {len(pairs)} combinations rated")
-    for rank, pair in enumerate(pairs[:limit], 1):
-        with st.container(border=True):
-            shirt, pant, details = st.columns([1, 1, 2], vertical_alignment="center")
-            with shirt:
-                garment_preview(images[pair.shirt.key])
-                st.caption(pair.shirt.name)
-            with pant:
-                garment_preview(images[pair.pants.key])
-                st.caption(pair.pants.name)
-            with details:
-                title = "Best match" if rank == 1 else f"Rank {rank}"
-                st.markdown(f"**{title} · {pair.rating:.1f}/10**")
-                st.write(pair.color_reason)
-                st.write(pair.style_reason)
-                if pair.weather_points is None:
-                    st.caption(f"Color {pair.color_points}/70 · Formality {pair.style_points}/30")
-                else:
-                    st.write(pair.weather_reason)
-                    style_points = (pair.color_points + pair.style_points) * 0.6
-                    st.caption(f"Style {style_points:g}/60 · Weather {pair.weather_points}/40")
-
     with st.expander("Check for similar garment photos"):
         st.caption("ResNet-50 can flag near-duplicates for review. Outfit ratings use the tags above.")
         if st.button("Compare garment photos"):
             duplicate_check(shirts, pants, images)
+    return shirts, pants, images
+
+
+def pair_key(pair):
+    return pair.shirt.key, pair.pants.key
+
+
+def toggle_saved(key):
+    if key in st.session_state.saved_outfits:
+        st.session_state.saved_outfits.remove(key)
+    else:
+        st.session_state.saved_outfits.add(key)
+
+
+def outfit_details(pair):
+    st.write(pair.color_reason)
+    st.write(pair.style_reason)
+    if pair.weather_points is None:
+        st.caption(f"Color {pair.color_points}/70 · Formality {pair.style_points}/30")
+    else:
+        st.write(pair.weather_reason)
+        style_points = (pair.color_points + pair.style_points) * 0.6
+        st.caption(f"Style {style_points:g}/60 · Weather {pair.weather_points}/40")
+
+
+def outfit_card(pair, images, key, featured=False):
+    identifier = pair_key(pair)
+    with st.container(border=True, key=f"outfit_card_{key}"):
+        if featured:
+            images_column, summary = st.columns([3, 2], gap="large", vertical_alignment="center")
+        else:
+            images_column = summary = st.container()
+        with images_column:
+            shirt, pants = st.columns(2, gap="small")
+            with shirt:
+                garment_preview(images[pair.shirt.key])
+                st.caption(pair.shirt.name)
+            with pants:
+                garment_preview(images[pair.pants.key])
+                st.caption(pair.pants.name)
+        with summary:
+            if featured:
+                st.subheader("Top outfit")
+            st.html(f'<p class="outfit-rating">{pair.rating:.1f} / 10</p>')
+            if featured:
+                outfit_details(pair)
+            else:
+                with st.expander("Rating details"):
+                    outfit_details(pair)
+            saved = identifier in st.session_state.saved_outfits
+            st.button("Remove from saved" if saved else "Save outfit",
+                      key=f"save_{key}_{identifier[0]}_{identifier[1]}",
+                      on_click=toggle_saved, args=(identifier,))
+
+
+def run():
+    st.set_page_config(page_title="Wardrobe Match", page_icon="👕", layout="wide",
+                       initial_sidebar_state="collapsed")
+    st.html(f"<style>{STYLES.read_text(encoding='utf-8')}</style>")
+    st.html(
+        '<header class="wardrobe-header"><h1>Wardrobe Match</h1>'
+        '<p>Plan an outfit with the shirts and pants you already own.</p></header>'
+    )
+    if "saved_outfits" not in st.session_state:
+        st.session_state.saved_outfits = set()
+
+    source = st.radio("Closet", ("Sample closet", "My closet"), horizontal=True)
+    planner, wardrobe, saved = st.tabs(("Outfit planner", "Wardrobe", "Saved outfits"))
+    with wardrobe:
+        shirts, pants, images = closet(source)
+
+    with planner:
+        if not shirts or not pants:
+            st.info("Open Wardrobe to upload and tag at least one shirt and one pair of pants.")
+            return
+        looks, controls = st.columns([3, 1], gap="large")
+        with controls, st.container(key="planner_controls"):
+            st.subheader("Outfit settings")
+            occasion = st.selectbox("Occasion", ("Any occasion", *FORMALITIES))
+            garments = [None, *shirts, *pants]
+            anchor = st.selectbox("Build around", garments, format_func=lambda item:
+                                  "Any garment" if item is None else item.name)
+            limit = st.slider("Outfits to show", 1, 20, 5)
+            st.divider()
+            weather = weather_picker()
+        pairs = rank_outfits(shirts, pants, weather)
+        filtered = [
+            pair for pair in pairs
+            if (anchor is None or anchor.key in pair_key(pair))
+            and (occasion == "Any occasion" or pair.shirt.formality == pair.pants.formality == occasion)
+        ]
+        with looks:
+            st.caption(f"{len(shirts)} shirts · {len(pants)} pants · {len(filtered)} of {len(pairs)} pairings")
+            if not filtered:
+                st.info("No outfits match these settings. Try another occasion or garment.")
+            else:
+                outfit_card(filtered[0], images, "feature", featured=True)
+                if limit > 1 and len(filtered) > 1:
+                    st.subheader("More combinations")
+                for index in range(1, min(limit, len(filtered)), 2):
+                    for offset, (column, pair) in enumerate(zip(st.columns(2), filtered[index:index + 2])):
+                        with column:
+                            outfit_card(pair, images, f"planned_{index + offset}")
+
+    with saved:
+        st.subheader("Saved outfits")
+        favorites = [pair for pair in pairs if pair_key(pair) in st.session_state.saved_outfits]
+        if not favorites:
+            st.info("Save an outfit from the planner to find it here during this session.")
+        for index in range(0, len(favorites), 2):
+            for offset, (column, pair) in enumerate(zip(st.columns(2), favorites[index:index + 2])):
+                with column:
+                    outfit_card(pair, images, f"saved_{index + offset}")
 
 
 if __name__ == "__main__":

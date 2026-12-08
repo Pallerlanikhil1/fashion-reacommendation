@@ -1,0 +1,80 @@
+.stApp {
+    background: linear-gradient(150deg, #f9f5ed 0, #f7f7f1 36rem, #f7f7f1 100%);
+}
+
+[data-testid="stMainBlockContainer"] {
+    max-width: 86rem;
+    padding-top: 3.2rem;
+    padding-bottom: 4rem;
+}
+
+[data-testid="stMain"] h1,
+[data-testid="stMain"] h2 {
+    font-family: Georgia, "Times New Roman", serif;
+    font-weight: 500;
+}
+
+.wardrobe-header {
+    margin-bottom: 0.65rem;
+    border-bottom: 1px solid #dcded1;
+    padding-bottom: 1.35rem;
+}
+
+.wardrobe-header h1 {
+    font-size: clamp(2.5rem, 5vw, 4.8rem);
+    letter-spacing: -0.055em;
+    line-height: 1;
+    padding: 0;
+    margin: 0 0 0.65rem;
+}
+
+.wardrobe-header p {
+    color: #4c584b;
+    font-size: 1.025rem;
+    margin: 0;
+}
+
+.st-key-planner_controls {
+    background: #eeeee3;
+    border-radius: 1rem;
+    padding: 1.05rem;
+}
+
+[class*="st-key-outfit_card_"] {
+    background: #fffdf7;
+    border-radius: 1.05rem;
+}
+
+.st-key-outfit_card_feature {
+    background: #fffdf7;
+    border-radius: 1.2rem;
+}
+
+[data-testid="stImage"] img {
+    border-radius: 0.72rem;
+}
+
+.outfit-rating {
+    display: inline-block;
+    color: #24483c;
+    background: #e7eee2;
+    border-radius: 0.55rem;
+    font-weight: 700;
+    padding: 0.24rem 0.55rem;
+    margin: 0;
+}
+
+.st-key-outfit_card_feature .outfit-rating {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 2rem;
+    font-weight: 500;
+    padding: 0.15rem 0.75rem;
+}
+
+@media (max-width: 640px) {
+    [data-testid="stMainBlockContainer"] {
+        padding-top: 2.5rem;
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+}

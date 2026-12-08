@@ -1,4 +1,4 @@
-# Wardrobe Match
+# Smart Wardrobe System
 
 **Find the best shirt-and-pants outfit from clothes you already own.** Add your wardrobe photos and rate every possible pairing on a 10-point scale, with a breakdown of color coordination and formality.
 

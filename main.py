@@ -245,11 +245,11 @@ def outfit_card(pair, images, key, featured=False):
 
 
 def run():
-    st.set_page_config(page_title="Wardrobe Match", page_icon="👕", layout="wide",
+    st.set_page_config(page_title="Smart Wardrobe System", page_icon="👕", layout="wide",
                        initial_sidebar_state="collapsed")
     st.html(f"<style>{STYLES.read_text(encoding='utf-8')}</style>")
     st.html(
-        '<header class="wardrobe-header"><h1>Wardrobe Match</h1>'
+        '<header class="wardrobe-header"><h1>Smart Wardrobe System</h1>'
         '<p>Plan an outfit with the shirts and pants you already own.</p></header>'
     )
     if "saved_outfits" not in st.session_state:

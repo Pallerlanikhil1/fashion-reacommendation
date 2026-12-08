@@ -1,12 +1,12 @@
-# Fashion Finder
+# Wardrobe Match
 
-**Search a fashion catalog with a photo.** Pick a sample garment or upload a photo to find visually similar jackets, sneakers, and bags. The app shows each match's category and cosine similarity score.
+**Find the best shirt-and-pants outfit from clothes you already own.** Add your wardrobe photos and rate every possible pairing on a 10-point scale, with a breakdown of color coordination and formality.
 
-![Demo collection of jackets, sneakers, and bags](assets/catalog.jpg)
+![Sample wardrobe with three shirts and three pairs of pants](assets/wardrobe.jpg)
 
-## Run locally
+## Run the demo
 
-Use Python 3.11–3.13. Clone this repository and run these commands from its root.
+Use Python 3.11–3.13. From the repository root:
 
 ```bash
 python -m venv .venv
@@ -15,7 +15,7 @@ python -m pip install -r requirements.txt
 python -m streamlit run main.py
 ```
 
-In Windows PowerShell, use these commands instead.
+On Windows PowerShell:
 
 ```powershell
 python -m venv .venv
@@ -23,39 +23,35 @@ python -m venv .venv
 & .\.venv\Scripts\python.exe -m streamlit run main.py
 ```
 
-Open the local URL Streamlit prints. The bundled demo runs on CPU and needs no account or database. On first search, TorchVision downloads about 98 MB of pretrained weights. Launch the demo once before presenting if you plan to work offline.
+Open the local URL printed by Streamlit. **Sample closet** starts with three shirts and three pairs of pants, so the app ranks nine possible outfits. The sample photos are AI-generated.
 
-## A 60-second walkthrough
+## Use your own closet
 
-1. Pick **Indigo Denim Jacket** from the demo collection and set the category to **Jackets**. The app excludes the selected item and ranks the other jackets.
-2. Switch to **Upload a photo** and try a JPG, PNG, or WebP of one garment you own. Keep the garment centered and fill most of the frame for best results.
-3. Set **All categories** and compare the results. Explain how a category filter narrows the search while the model supplies the ranking.
+1. Choose **My closet** and upload multiple shirt and pants photos into their respective sections.
+2. Select the main color and formality of each garment. Each fully tagged garment participates in every applicable combination.
+3. Check **Best outfits** for the ranked pairs and scoring breakdown. Use **Outfits to show** to display more results.
 
-## How retrieval works
+The app accepts JPG, PNG, and WebP up to 10 MB and 25 megapixels per photo. Uploads and their tags are kept in the current Streamlit session. Use one garment per photo.
 
-```mermaid
-flowchart LR
-    A[Catalog photos] --> B[ResNet-50 encoder]
-    C[Query photo] --> B
-    B --> D[Normalized 2048-dimensional embeddings]
-    D --> E[Cosine similarity and category filter]
-    E --> F[Ranked results]
-```
+## Scoring and ResNet-50
 
-- **Feature extraction.** TorchVision's ImageNet-1K V2 preprocessing feeds a pretrained ResNet-50. Replacing its classifier with an identity layer exposes the 2,048-dimensional pooled features. Inference runs with the model in evaluation mode.
-- **Ranking.** The encoder L2-normalizes each vector. The dot product of normalized query and catalog vectors is cosine similarity. The app scores the catalog exactly and caches catalog embeddings across searches. Scores express visual similarity and have no probability calibration.
-- **Trade-offs.** ImageNet features can respond to color, texture, silhouette, or background. Whole-image search works best with a single centered item. The small synthetic catalog demonstrates the workflow. Measuring quality would require separate query images and labeled matches, using metrics like Recall@K or nDCG. Large catalogs could use a persistent approximate nearest-neighbor index.
+| Component | Points | What it measures |
+| --- | ---: | --- |
+| Color coordination | 70 | A neutral with an accent, two different neutrals, related hues, opposing hues, or a tonal pairing |
+| Formality | 30 | How closely the garments' casual, smart casual, or dressy tags match |
 
-## Use your own catalog
+The app divides the total by ten and sorts every shirt-and-pants combination by its score. Equal scores use stable garment keys. A rating reflects this project's style rules and the supplied tags. It is subjective and has no calibration against stylist judgments.
 
-Create a `catalog/` directory next to `main.py`. Put your photos in folders such as `catalog/Jackets/` and `catalog/Sneakers/`. Restart or refresh the app and select **Local catalog** in the sidebar. The first folder under `catalog/` supplies the category. The app reads JPG, JPEG, PNG, and WebP and skips unreadable catalog images. The local catalog is ignored by Git. In a local session, uploaded query photos are processed in memory.
+**Check for similar garment photos** uses pretrained [TorchVision ResNet-50](https://docs.pytorch.org/vision/stable/models/generated/torchvision.models.resnet50.html). It compares normalized 2,048-dimensional image embeddings within the same garment type and flags high cosine scores for review. The first optional photo check downloads the model weights. Ratings are available without that download.
 
-## Verify the project
+## Interview walkthrough
+
+Open **Sample closet** and show how the app considers all nine pairs. The blue chambray and khaki chinos rank first because their smart-casual formality matches and the neutral khaki balances the blue. Then switch to **My closet**, add a few photos, and show how changing a garment's tags re-ranks its combinations. Explain that the scoring rules make each suggestion inspectable and ResNet supports checking the photo collection.
+
+## Run tests
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-The suite checks image loading, catalog indexing, category and query exclusion, deterministic ranking, and the encoder shape and normalization. The encoder test uses untrained weights, so it runs offline after installing dependencies.
-
-The demo catalog images are AI-generated. Model documentation and weights are provided by [TorchVision](https://docs.pytorch.org/vision/stable/models/generated/torchvision.models.resnet50.html).
+The tests cover complete pair generation, ranking and ties, score breakdown, empty wardrobes, photo decoding, and the ResNet output shape and normalization. The encoder test runs with untrained weights.

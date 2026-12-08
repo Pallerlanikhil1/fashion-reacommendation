@@ -1,13 +1,22 @@
+from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 
 import streamlit as st
 
-from recommender import ResNetEncoder, build_index, demo_catalog, load_image, recommend, scan_catalog
+from outfits import COLORS, FORMALITIES, Garment, rank_outfits
+from recommender import ResNetEncoder, load_image
 
 
-ROOT = Path(__file__).resolve().parent
-DEMO_IMAGE = ROOT / "assets" / "catalog.jpg"
-CUSTOM_CATALOG = ROOT / "catalog"
+DEMO_PATH = Path(__file__).resolve().parent / "assets" / "wardrobe.jpg"
+DEMO_DATA = (
+    ("White Oxford shirt", "White", "Dressy"),
+    ("Blue chambray shirt", "Blue", "Smart casual"),
+    ("Burgundy crew-neck tee", "Burgundy", "Casual"),
+    ("Navy tailored trousers", "Navy", "Dressy"),
+    ("Khaki chinos", "Beige", "Smart casual"),
+    ("Blue denim jeans", "Blue", "Casual"),
+)
 
 
 @st.cache_resource
@@ -15,106 +24,151 @@ def encoder():
     return ResNetEncoder()
 
 
-@st.cache_data(show_spinner=False, max_entries=4)
-def catalog_index(source, signature):
-    items = demo_catalog(DEMO_IMAGE) if source == "Demo collection" else scan_catalog(CUSTOM_CATALOG)
-    return build_index(items, encoder())
+def demo_wardrobe():
+    sheet = load_image(DEMO_PATH)
+    width, height = sheet.size
+    images, items = {}, []
+    for index, (name, color, formality) in enumerate(DEMO_DATA):
+        row, column = divmod(index, 3)
+        key = f"demo-{index}"
+        images[key] = sheet.crop((column * width // 3, row * height // 2,
+                                  (column + 1) * width // 3, (row + 1) * height // 2))
+        items.append(Garment(key, name, color, formality))
+    return items[:3], items[3:], images
 
 
-def display_image(image):
+def garment_preview(image):
     preview = image.copy()
-    preview.thumbnail((720, 720))
+    preview.thumbnail((500, 500))
     st.image(preview, width="stretch")
 
 
-def run():
-    st.set_page_config(page_title="Fashion Finder", page_icon="👕", layout="wide")
-    st.title("Fashion Finder")
-    st.markdown("Find visually similar clothing, shoes, and bags from a photo.")
+def read_group(label, group, uploads, images):
+    items = []
+    seen = set()
+    pending = 0
+    with st.expander(f"Tag your {label.lower()} ({len(uploads)})", expanded=bool(uploads)):
+        if not uploads:
+            st.caption(f"Add {label.lower()} above to set their colors and formality.")
+        for upload in uploads:
+            data = upload.getvalue()
+            key = f"{group}-{sha256(data).hexdigest()}"
+            if key in seen:
+                st.caption(f"Skipped an identical copy of {upload.name}.")
+                continue
+            seen.add(key)
+            if len(data) > 10 * 1024 * 1024:
+                st.warning(f"{upload.name} exceeds 10 MB.")
+                continue
+            try:
+                image = load_image(BytesIO(data))
+            except (OSError, ValueError):
+                st.warning(f"{upload.name} could not be opened as a supported photo.")
+                continue
+            name = Path(upload.name).stem.replace("_", " ").replace("-", " ")
+            st.markdown(f"**{name}**")
+            preview, tags = st.columns([1, 2])
+            with preview:
+                garment_preview(image)
+            with tags:
+                color = st.selectbox(f"Color for {name}", COLORS, index=None, key=f"{key}-color")
+                formality = st.selectbox(f"Formality for {name}", FORMALITIES,
+                                         index=None, key=f"{key}-formality")
+            if color is None or formality is None:
+                pending += 1
+                continue
+            images[key] = image
+            items.append(Garment(key, name, color, formality))
+    return items, pending
 
-    with st.sidebar:
-        st.header("Search settings")
-        sources = ["Demo collection"]
-        if CUSTOM_CATALOG.is_dir():
-            sources.append("Local catalog")
-        source = st.selectbox("Catalog", sources)
-        count = st.slider("Number of matches", 1, 9, 5)
-        st.caption("ResNet-50 · Cosine similarity")
 
+def duplicate_check(shirts, pants, images):
+    groups = [group for group in (shirts, pants) if len(group) > 1]
+    if not groups:
+        st.info("Add at least two tagged shirts or two tagged pairs of pants to compare photos.")
+        return
+    candidates = []
     try:
-        if source == "Demo collection":
-            items = demo_catalog(DEMO_IMAGE)
-            signature = DEMO_IMAGE.stat().st_mtime_ns
-        else:
-            items = scan_catalog(CUSTOM_CATALOG)
-            signature = tuple((item.key, item.path.stat().st_mtime_ns) for item in items)
-    except OSError as error:
-        st.error(f"Could not read the catalog. {error}")
+        with st.spinner("Comparing garment photos with ResNet-50"):
+            for group in groups:
+                model = encoder()
+                batches = [
+                    model.encode([images[item.key] for item in group[start:start + 16]])
+                    for start in range(0, len(group), 16)
+                ]
+                for batch_index, batch in enumerate(batches):
+                    offset = batch_index * 16
+                    for other_index in range(batch_index, len(batches)):
+                        scores = (batch @ batches[other_index].T).tolist()
+                        for row, values in enumerate(scores):
+                            for column, score in enumerate(values):
+                                first, second = offset + row, other_index * 16 + column
+                                if second > first and score >= 0.90:
+                                    candidates.append((score, group[first].name, group[second].name))
+    except (OSError, RuntimeError) as error:
+        st.error(f"Photo check unavailable. Check the model download. {error}")
+        return
+    if not candidates:
+        st.info("No photo pairs met the 0.90 similarity threshold.")
+    for score, first, second in sorted(candidates, reverse=True)[:10]:
+        st.write(f"{first} and {second} · {min(score, 1):.3f} photo similarity")
+
+
+def run():
+    st.set_page_config(page_title="Wardrobe Match", page_icon="👕", layout="wide")
+    st.title("Wardrobe Match")
+    st.write("Find the best shirt-and-pants combinations in your closet.")
+    with st.sidebar:
+        st.header("Wardrobe")
+        source = st.radio("Closet", ("Sample closet", "My closet"))
+        limit = st.slider("Outfits to show", 1, 20, 5)
+        st.caption("Outfit ratings use color pairing and formality.")
+
+    if source == "Sample closet":
+        shirts, pants, images = demo_wardrobe()
+    else:
+        images = {}
+        st.subheader("Add your clothes")
+        st.caption("Upload one garment per photo. Choose its main color and formality to include it in the ranking.")
+        left, right = st.columns(2)
+        with left:
+            uploads = st.file_uploader("Shirt photos", type=["jpg", "jpeg", "png", "webp"],
+                                       accept_multiple_files=True)
+            shirts, pending_shirts = read_group("Shirts", "shirt", uploads, images)
+        with right:
+            uploads = st.file_uploader("Pants photos", type=["jpg", "jpeg", "png", "webp"],
+                                       accept_multiple_files=True)
+            pants, pending_pants = read_group("Pants", "pants", uploads, images)
+        if pending_shirts + pending_pants:
+            st.info(f"{pending_shirts + pending_pants} item(s) need tags before they can be rated.")
+
+    if not shirts or not pants:
+        st.info("Add and tag at least one shirt and one pair of pants to see outfit ratings.")
         return
 
-    if not items:
-        st.warning("Add JPG, PNG, or WebP files under the local catalog folder.")
-        return
+    st.subheader("Best outfits")
+    pairs = rank_outfits(shirts, pants)
+    st.caption(f"{len(shirts)} shirts × {len(pants)} pants · {len(pairs)} combinations rated")
+    for rank, pair in enumerate(pairs[:limit], 1):
+        with st.container(border=True):
+            shirt, pant, details = st.columns([1, 1, 2], vertical_alignment="center")
+            with shirt:
+                garment_preview(images[pair.shirt.key])
+                st.caption(pair.shirt.name)
+            with pant:
+                garment_preview(images[pair.pants.key])
+                st.caption(pair.pants.name)
+            with details:
+                title = "Best match" if rank == 1 else f"Rank {rank}"
+                st.markdown(f"**{title} · {pair.rating:.1f}/10**")
+                st.write(pair.color_reason)
+                st.write(pair.style_reason)
+                st.caption(f"Color {pair.color_points}/70 · Formality {pair.style_points}/30")
 
-    query_column, matches_column = st.columns([1, 2], gap="large")
-    with query_column:
-        st.subheader("Query image")
-        mode = st.radio("Image source", ["Catalog example", "Upload a photo"], horizontal=True)
-        selected = None
-        query = None
-        try:
-            if mode == "Catalog example":
-                selected = st.selectbox(
-                    "Example", items, format_func=lambda item: f"{item.name} · {item.category}"
-                )
-                query = selected.image()
-            else:
-                upload = st.file_uploader("Upload a garment photo", type=["jpg", "jpeg", "png", "webp"])
-                if upload is not None:
-                    if upload.size > 10 * 1024 * 1024:
-                        st.error("Choose a photo smaller than 10 MB.")
-                    else:
-                        query = load_image(upload)
-        except (OSError, ValueError) as error:
-            st.error(f"Could not open the query image. {error}")
-
-        if query is not None:
-            display_image(query)
-
-    with matches_column:
-        st.subheader("Closest matches")
-        category = st.selectbox("Category", ["All categories", *sorted({item.category for item in items})])
-        if query is None:
-            st.info("Choose a catalog example or upload a photo to see matches.")
-            return
-        try:
-            with st.spinner("Finding similar items. First use may download the model weights."):
-                indexed, embeddings, skipped = catalog_index(source, signature)
-                scores = recommend(
-                    indexed, embeddings, encoder().encode([query])[0],
-                    limit=count, category=None if category == "All categories" else category,
-                    exclude=selected.key if selected else None,
-                )
-        except (OSError, RuntimeError, ValueError) as error:
-            st.error(f"Could not run image search. Check the catalog and model download. {error}")
-            return
-
-        if skipped:
-            st.warning(f"Skipped {skipped} unreadable catalog image(s).")
-        if not scores:
-            st.info("There are no other items in this category.")
-            return
-
-        st.caption("Higher cosine scores indicate closer visual similarity.")
-        columns = st.columns(3)
-        for rank, (item, score) in enumerate(scores):
-            with columns[rank % len(columns)]:
-                try:
-                    display_image(item.image())
-                except (OSError, ValueError):
-                    st.warning("Image unavailable. Refresh the catalog to update the matches.")
-                st.write(item.name)
-                st.caption(f"{item.category} · {score:.3f} cosine similarity")
+    with st.expander("Check for similar garment photos"):
+        st.caption("ResNet-50 can flag near-duplicates for review. Outfit ratings use the tags above.")
+        if st.button("Compare garment photos"):
+            duplicate_check(shirts, pants, images)
 
 
 if __name__ == "__main__":

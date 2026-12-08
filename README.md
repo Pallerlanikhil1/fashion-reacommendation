@@ -51,10 +51,6 @@ The app divides the total by ten and sorts every shirt-and-pants combination by 
 
 **Check for similar garment photos** uses pretrained [TorchVision ResNet-50](https://docs.pytorch.org/vision/stable/models/generated/torchvision.models.resnet50.html). It compares normalized 2,048-dimensional image embeddings within the same garment type and flags high cosine scores for review. The first optional photo check downloads the model weights. Ratings are available without that download.
 
-## Interview walkthrough
-
-Open **Sample closet** and show how the app considers all nine pairs. The blue chambray and khaki chinos rank first because their smart-casual formality matches and the neutral khaki balances the blue. Then switch to **My closet**, add a few photos, and show how changing a garment's tags re-ranks its combinations. Explain that the scoring rules make each suggestion inspectable and ResNet supports checking the photo collection.
-
 ## Run tests
 
 ```bash
